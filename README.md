@@ -85,7 +85,7 @@ pundit.verify_policy_scoped().unwrap();
 | Item | Purpose |
 |---|---|
 | `Policy` | Trait with `type Record`, `can(&self, action, record) -> bool` and default `scope(&self, records) -> Vec<&Record>` |
-| `JsonPolicy::new(f)` | Convenience policy over `serde_json::Value` records using a closure and the default scope |
+| `JsonPolicy::new(f)` / `JsonPolicy::into_inner()` | Convenience policy over `serde_json::Value` records using a closure `(action, record) -> bool` and the default scope; unwrap the closure when needed |
 | `Pundit::new(policy)` | Wrap a policy; both verification flags start `false` |
 | `.policy()` / `.policy_mut()` / `.into_policy()` | Borrow, mutate or unwrap the policy |
 | `.can(action, record)` | Ask the policy without changing verification flags |
@@ -112,6 +112,30 @@ pundit.verify_policy_scoped().unwrap();
   `std::any::type_name::<P::Record>()` and `action` is the exact string passed in.
   Empty action strings are legal and are passed to the policy.
 - `Pundit` implements `Debug` when the policy does.
+- `JsonPolicy` uses the default `Policy::scope`, so `scope(records)` returns
+  every record in input order and still marks the value as policy-scoped.
+  Denials from a JSON policy report `record` as
+  `std::any::type_name::<serde_json::Value>()`.
+
+## JSON policies
+
+```rust
+use pundit::{JsonPolicy, Pundit};
+
+let mut pundit = Pundit::new(JsonPolicy::new(|action, record| {
+    action == "read" && record["public"] == serde_json::json!(true)
+}));
+let public = serde_json::json!({"public": true});
+let private = serde_json::json!({"public": false});
+assert!(pundit.authorize("read", &public).is_ok());
+assert!(pundit.can("read", &public));
+assert!(!pundit.can("read", &private));
+let records = [private, public];
+let scoped = pundit.scope(&records);
+assert_eq!(scoped.len(), 2);
+pundit.verify_authorized().unwrap();
+pundit.verify_policy_scoped().unwrap();
+```
 
 ## Divergences and limits
 
@@ -128,6 +152,12 @@ cargo fmt --all -- --check
 cargo clippy --all-targets --all-features -- -D warnings
 cargo test --all-features
 ```
+
+The suite covers allow/deny decisions and exact action matching, flag
+isolation and transitions, verification failures, default and custom scopes
+(including empty slices), policy access and mutation, `into_policy`,
+`JsonPolicy` decisions and error record type names, empty actions, error
+display strings and `Debug` output.
 
 ## License
 
